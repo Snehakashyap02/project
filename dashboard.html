@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Job Trends Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background-color: #0f172a; color: #e2e8f0; font-family: 'Inter', sans-serif; }
+    .card { background-color: #1e293b; border-radius: 0.75rem; padding: 1.25rem; box-shadow: 0 6px 20px rgba(15,23,42,0.8); transition: all 0.25s; }
+    .card:hover { transform: translateY(-3px); box-shadow: 0 10px 28px rgba(15,23,42,1); }
+    .chart-bar { fill: #3b82f6; transition: all 0.6s cubic-bezier(.25,1,.3,1); }
+    .chart-salary { fill: #10b981; transition: all 0.6s cubic-bezier(.25,1,.3,1); }
+    .primary-btn { background-color: #3b82f6; color: white; transition: background-color 0.3s; }
+    .primary-btn:hover { background-color: #60a5fa; }
+    select, input[type="number"] { background-color: #1e293b; border: 1px solid #475569; color: white; padding: 0.5rem; border-radius: 0.5rem; width: 100%; }
+    select:focus, input:focus { border-color: #3b82f6; outline: none; }
+  </style>
+</head>
+<body>
+  <header class="w-full bg-slate-900 shadow-md p-4 sticky top-0 border-b border-slate-700">
+    <div class="max-w-7xl mx-auto flex justify-between items-center">
+      <h1 class="text-xl font-bold text-blue-400">AI Job Trends Dashboard</h1>
+      <button id="clear-filters" class="primary-btn px-4 py-2 rounded-lg text-sm font-semibold">Clear Filters</button>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-4 gap-6">
+    <!-- Sidebar Filters -->
+    <aside class="card space-y-4">
+      <h2 class="text-lg font-semibold mb-3 border-b border-slate-600 pb-2">Filters</h2>
+
+      <div><label class="block text-sm mb-1">Experience Level</label><select id="filter-experience"><option value="">All</option></select></div>
+      <div><label class="block text-sm mb-1">Employment Type</label><select id="filter-employment"><option value="">All</option></select></div>
+      <div><label class="block text-sm mb-1">Industry</label><select id="filter-industry"><option value="">All</option></select></div>
+      <div><label class="block text-sm mb-1">Company</label><select id="filter-company"><option value="">All</option></select></div>
+      <div><label class="block text-sm mb-1">Education Required</label><select id="filter-education"><option value="">All</option></select></div>
+    </aside>
+
+    <!-- Dashboard -->
+    <section class="lg:col-span-3 space-y-6">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="card border-b-4 border-blue-500"><p class="text-sm text-blue-300">Total Jobs</p><h2 id="metric-total" class="text-3xl font-bold mt-1">0</h2></div>
+        <div class="card border-b-4 border-green-500"><p class="text-sm text-green-300">Avg. Salary (USD)</p><h2 id="metric-salary" class="text-3xl font-bold mt-1">$0</h2></div>
+        <div class="card border-b-4 border-yellow-500"><p class="text-sm text-yellow-300">Avg. Benefits</p><h2 id="metric-benefits" class="text-3xl font-bold mt-1">0.0</h2></div>
+      </div>
+
+      <div class="card border-t-4 border-blue-600">
+        <h3 class="text-lg font-semibold mb-3">📊 Job Posting Trend (Monthly)</h3>
+        <div id="chart-container" class="overflow-x-auto min-h-[320px]"></div>
+      </div>
+
+      <div class="card border-t-4 border-green-600">
+        <h3 class="text-lg font-semibold mb-3">🏢 Top Companies by Average Salary</h3>
+        <div id="salary-chart-container" class="overflow-x-auto min-h-[320px]"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const CSV_DATA = `job_id,job_title,salary_usd,salary_currency,experience_level,employment_type,company_location,company_size,employee_residence,remote_ratio,required_skills,education_required,years_experience,industry,posting_date,application_deadline,job_description_length,benefits_score,company_name
+AI00001,AI Research Scientist,90376,USD,SE,CT,China,M,China,50,"Tableau, PyTorch, Kubernetes, Linux, NLP",Bachelor,9,Automotive,2024-10-18,2024-11-07,1076,5.9,Smart Analytics
+AI00002,AI Software Engineer,61895,USD,EN,CT,Canada,M,Ireland,100,"Deep Learning, AWS, Mathematics, Python, Docker",Master,1,Media,2024-11-20,2025-01-11,1268,5.2,TechCorp Inc
+AI00004,NLP Engineer,80215,USD,SE,FL,India,M,India,50,"Scala, SQL, Linux, Python",PhD,7,Consulting,2024-12-23,2025-02-24,1345,8.6,Future Systems
+AI00009,Data Analyst,160710,USD,SE,CT,Singapore,L,Singapore,0,"Hadoop, Git, Mathematics, Python",PhD,7,Government,2024-11-04,2024-11-24,551,9.3,Quantum Computing Inc
+AI00017,Principal Data Scientist,59823,USD,EN,FT,India,L,India,100,"Tableau, NLP, Spark",Bachelor,1,Real Estate,2025-02-06,2025-03-26,1200,5.8,Predictive Systems
+AI00025,ML Ops Engineer,53923,USD,MI,FT,China,S,China,0,"AWS, Azure, Git, SQL, Computer Vision",Bachelor,2,Healthcare,2024-10-27,2024-11-18,1006,7.4,AI Innovations`;
+
+    let allJobs = [];
+    const filters = { experience_level:"", employment_type:"", industry:"", company_name:"", education_required:"" };
+
+    function parseCSV(csv){
+      const lines=csv.trim().split("\n");
+      const headers=lines[0].split(",");
+      return lines.slice(1).map(line=>{
+        const values=line.match(/(".*?"|[^",]+)(?=\s*,|\s*$)/g).map(v=>v.replace(/"/g,""));
+        const o={}; headers.forEach((h,i)=>o[h]=values[i]);
+        o.salary_usd=parseInt(o.salary_usd)||0;
+        o.benefits_score=parseFloat(o.benefits_score)||0;
+        return o;
+      });
+    }
+
+    function applyFilters(data){
+      return data.filter(j=>{
+        for(let key in filters){
+          const val=filters[key];
+          if(val && j[key] !== val) return false;
+        }
+        return true;
+      });
+    }
+
+    function trend(data){
+      const map={};
+      data.forEach(j=>{
+        if(!j.posting_date) return;
+        const p=j.posting_date.substring(0,7);
+        map[p]=(map[p]||0)+1;
+      });
+      return Object.keys(map).sort().map(p=>({period:p,count:map[p]}));
+    }
+
+    function topCompanies(data){
+      const map={};
+      data.forEach(j=>{
+        if(!j.company_name) return;
+        if(!map[j.company_name]) map[j.company_name]={salary:0,count:0};
+        map[j.company_name].salary+=j.salary_usd;
+        map[j.company_name].count++;
+      });
+      return Object.keys(map).map(c=>({company:c,avg:Math.round(map[c].salary/map[c].count)})).sort((a,b)=>b.avg-a.avg).slice(0,6);
+    }
+
+    function metrics(data){
+      const total=data.length;
+      const avgSal=total?Math.round(data.reduce((a,b)=>a+b.salary_usd,0)/total):0;
+      const avgBen=total?(data.reduce((a,b)=>a+b.benefits_score,0)/total).toFixed(1):"0.0";
+      return {total,avgSal,avgBen};
+    }
+
+    function renderMetrics(m){
+      document.getElementById("metric-total").textContent=m.total;
+      document.getElementById("metric-salary").textContent=`$${m.avgSal}`;
+      document.getElementById("metric-benefits").textContent=m.avgBen;
+    }
+
+    function renderBarChart(containerId,data,colorClass,labelKey,valueKey){
+      const c=document.getElementById(containerId);
+      c.innerHTML="";
+      if(!data.length){c.innerHTML='<div class="text-gray-400 text-center py-10">No data found.</div>';return;}
+      const H=320,W=Math.max(600,data.length*90),P=40,maxV=Math.max(...data.map(d=>d[valueKey]),1);
+      const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+      svg.setAttribute("width",W);svg.setAttribute("height",H);
+      data.forEach((d,i)=>{
+        const barW=40,x=P+i*80,h=(d[valueKey]/maxV)*(H-2*P),y=H-P-h;
+        const r=document.createElementNS("http://www.w3.org/2000/svg","rect");
+        r.classList.add(colorClass);r.setAttribute("x",x);r.setAttribute("y",H-P);r.setAttribute("width",barW);r.setAttribute("height",0);r.setAttribute("rx",5);
+        const t=document.createElementNS("http://www.w3.org/2000/svg","text");
+        t.setAttribute("x",x+barW/2);t.setAttribute("y",y-5);t.setAttribute("text-anchor","middle");t.setAttribute("font-size","11");t.setAttribute("fill","white");t.textContent=d[valueKey];t.style.opacity=0;
+        const l=document.createElementNS("http://www.w3.org/2000/svg","text");
+        l.setAttribute("x",x+barW/2);l.setAttribute("y",H-P+15);l.setAttribute("text-anchor","middle");l.setAttribute("font-size","10");l.setAttribute("fill","#9ca3af");l.textContent=d[labelKey];
+        svg.append(r,t,l);
+        setTimeout(()=>{r.setAttribute("y",y);r.setAttribute("height",h);t.style.opacity=1;},i*60);
+      });
+      c.appendChild(svg);
+    }
+
+    function update(){
+      const filtered=applyFilters(allJobs);
+      renderMetrics(metrics(filtered));
+      renderBarChart("chart-container",trend(filtered),"chart-bar","period","count");
+      renderBarChart("salary-chart-container",topCompanies(filtered),"chart-salary","company","avg");
+    }
+
+    function setupFilters(){
+      const keys={experience_level:"filter-experience",employment_type:"filter-employment",industry:"filter-industry",company_name:"filter-company",education_required:"filter-education"};
+      for(const key in keys){
+        const el=document.getElementById(keys[key]);
+        const values=[...new Set(allJobs.map(j=>j[key]))].filter(v=>v);
+        values.forEach(v=>{const opt=document.createElement("option");opt.value=v;opt.textContent=v;el.append(opt);});
+      }
+      document.querySelectorAll("select").forEach(sel=>sel.addEventListener("change",e=>{
+        const id=e.target.id.replace("filter-","");
+        filters[id]=e.target.value;
+        update();
+      }));
+      document.getElementById("clear-filters").addEventListener("click",()=>{
+        document.querySelectorAll("select").forEach(s=>s.value="");
+        for(const k in filters)filters[k]="";update();
+      });
+    }
+
+    window.onload=()=>{allJobs=parseCSV(CSV_DATA);setupFilters();update();}
+  </script>
+</body>
+</html>
